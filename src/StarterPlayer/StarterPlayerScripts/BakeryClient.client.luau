@@ -1735,8 +1735,17 @@ local function productDetail(product)
 		end
 		return detail
 	end
-	local unit = product.Currency == "Stars" and "Sugar Stars" or "coins"
-	return ("%d %s"):format(product.Amount, unit)
+	-- Coin packs scale with the best recipe known, the same way the server pays them.
+	local function amountText(bonus)
+		local amount = Config.ProductAmount(product, state.RecipesUnlocked, bonus)
+		return product.Currency == "Stars" and amount .. " Sugar Stars" or Config.CoinText(amount)
+	end
+	if state.FirstBonus then
+		return ("%s, doubled to %s on your first pack!"):format(amountText(false), amountText(true))
+	elseif product.Minutes then
+		return ("%s · about %d min of sales"):format(amountText(false), product.Minutes)
+	end
+	return amountText(false)
 end
 
 function panels.Store()
@@ -1758,6 +1767,12 @@ function panels.Store()
 		end
 	end
 	addHeader("Coins, Stars and Boosts")
+	if state.FirstBonus and state.CanBuy then
+		local banner = addRow("First purchase bonus!", "Your first coin or Star pack gives double", {})
+		for _, part in { banner, banner.Heading, banner.Detail } do
+			part.BackgroundColor3 = GOLD
+		end
+	end
 	for _, product in Config.Products do
 		local color = product.Currency == "Coins" and GREEN or GOLD
 		local action = robuxAction(product.ProductId, productPrices[product.ProductId], color, function()
@@ -3724,21 +3739,34 @@ local function showNextPopup()
 	local body = label("Body", UDim2.new(1, -30, 0.55, 0), UDim2.fromScale(0.5, 0.22), TOP_CENTER, CREAM, BROWN, popup)
 	body.Text = info.Body
 	body.ZIndex = 11
-	local ok = button("Ok", UDim2.fromOffset(150, 46), UDim2.fromScale(0.5, 0.97), Vector2.new(0.5, 1), GREEN, popup)
-	ok.Text = info.Button
-	ok.ZIndex = 11
-	ok.Activated:Connect(function()
-		popup:Destroy()
-		popupOpen = false
-		if info.OnClose then
-			info.OnClose()
-		end
-		showNextPopup()
-	end)
+	-- One button in the middle, or with Button2 a second one beside it, like "Not now".
+	local buttons = { { info.Button, info.OnClose, GREEN } }
+	if info.Button2 then
+		table.insert(buttons, { info.Button2, info.OnClose2, PINK })
+	end
+	for index, choice in buttons do
+		local x = #buttons == 1 and 0.5 or index == 1 and 0.3 or 0.7
+		local ok = button("Ok" .. index, UDim2.fromOffset(150, 46), UDim2.fromScale(x, 0.97), Vector2.new(0.5, 1), choice[3], popup)
+		ok.Text = choice[1]
+		ok.ZIndex = 11
+		ok.Activated:Connect(function()
+			popup:Destroy()
+			popupOpen = false
+			if choice[2] then
+				choice[2]()
+			end
+			showNextPopup()
+		end)
+	end
 end
 
-local function queuePopup(title, body, buttonText, onClose)
-	table.insert(popupQueue, { Title = title, Body = body, Button = buttonText, OnClose = onClose })
+-- extra can add Button2 and OnClose2 for a second button.
+local function queuePopup(title, body, buttonText, onClose, extra)
+	local info = { Title = title, Body = body, Button = buttonText, OnClose = onClose }
+	for key, value in extra or {} do
+		info[key] = value
+	end
+	table.insert(popupQueue, info)
 	showNextPopup()
 end
 
@@ -3750,12 +3778,31 @@ local function showWelcome()
 	welcomeShown = true
 	queuePopup(
 		"Welcome to your bakery!",
-		"1. Bake treats at the oven\n2. Put them in a display case\n3. Customers line up at the register: tap E there to check them out\n4. Pack deliveries for big rewards and Sugar Stars\nBuy cases and decorations to grow your bakery!",
+		"Bake treats, fill your cases and serve the town!\n\nFollow the quest card at the top of the screen. Every quest you finish pays coins or Sugar Stars.",
 		"Let's bake!"
 	)
 end
 player:GetAttributeChangedSignal("ShowWelcome"):Connect(showWelcome)
 showWelcome()
+
+-- The starter quest card, in its own module for the same reason as LevelBadge. It keeps no
+-- local here, since this script is at Luau's limit.
+require(script.Parent:WaitForChild("QuestCard"))({
+	gui = gui,
+	colours = { BROWN = BROWN, CREAM = CREAM, GOLD = GOLD, GREEN = GREEN, PINK = PINK, WHITE = WHITE },
+	font = FONT,
+	stateEvent = stateEvent,
+	currentState = function()
+		return state
+	end,
+	queuePopup = queuePopup,
+	openPanel = function(name)
+		setPanel(name)
+	end,
+	hidden = function()
+		return currentPanel ~= nil or decorating
+	end,
+})
 
 local function rewardText(reward, isVip)
 	local parts = {}
@@ -3808,6 +3855,32 @@ popupEvent.OnClientEvent:Connect(function(kind, info)
 			info.Old
 		)
 		queuePopup("A new restaurant!", body, "Let's bake!")
+	elseif kind == "Offer" and state and state.CanBuy then
+		-- Short on coins or Stars: the smallest pack that covers it, or the biggest if none does.
+		local choice, amount = nil, 0
+		for _, product in Config.Products do
+			if product.Currency == info.Currency and product.ProductId ~= 0 and productPrices[product.ProductId] then
+				choice = product
+				amount = Config.ProductAmount(product, state.RecipesUnlocked, state.FirstBonus)
+				if amount >= info.Short then
+					break
+				end
+			end
+		end
+		if not choice then
+			return
+		end
+		local stars = info.Currency == "Stars"
+		-- "566 coins" becomes "Need 566 more coins?"
+		local body = ("Need %s?\n\nA %s gives you %s%s."):format(
+			((stars and starText(info.Short) or Config.CoinText(info.Short)):gsub(" ", " more ", 1)),
+			choice.Name,
+			stars and starText(amount) or Config.CoinText(amount),
+			state.FirstBonus and ", doubled because it's your first pack" or ""
+		)
+		queuePopup(("Short on %s?"):format(stars and "Sugar Stars" or "coins"), body, productPrices[choice.ProductId] .. " Robux", function()
+			buyProduct(choice)
+		end, { Button2 = "Not now" })
 	end
 end)
 
