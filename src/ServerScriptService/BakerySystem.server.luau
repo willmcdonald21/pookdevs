@@ -184,6 +184,23 @@ end
 -- Luau's limit of 200 local variables.
 local progress = {}
 
+-- The new player's starter quests (see Config.StarterQuests).
+progress.quests = require(ServerScriptService:WaitForChild("StarterQuests"))
+
+-- When a player can't afford something, offers the coin or Star pack that covers it, once a
+-- visit, and only after the starter quests and when Robux purchases can be saved. data
+-- must be the player's own save, not a bakery they're helping in.
+function progress.offer(player, data, currency, short)
+	if typeof(player) ~= "Instance" or player:GetAttribute("OfferShown") or PlayerData.Get(player) ~= data then
+		return
+	end
+	if not progress.quests.Done(data) or not PlayerData.CanSave(player) then
+		return
+	end
+	player:SetAttribute("OfferShown", true)
+	popupEvent:FireClient(player, "Offer", { Currency = currency, Short = short })
+end
+
 -- Learns every recipe whose UnlockLevel the bakery has reached, in order, and returns
 -- their names. A recipe bought with coins still comes first, so learning stops there.
 function progress.learn(data)
@@ -217,6 +234,7 @@ function progress.addXp(player, data, xp)
 		data.BakeryXp = 0
 	end
 	if reached then
+		progress.quests.Progress(data, "Level", data.BakeryLevel)
 		local learned = progress.learn(data)
 		if #learned > 0 and typeof(player) == "Instance" then
 			popupEvent:FireClient(player, "LevelUp", { Level = reached, Learned = learned, Max = reached == Config.BakeryLevel.Max })
@@ -267,6 +285,8 @@ end
 
 -- A sale counts toward both "sell treats" and a matching "sell this recipe" goal.
 local function addGoalProgress(data, kind, recipeIndex)
+	-- Baking, selling and shipping count toward the starter quests too.
+	progress.quests.Progress(data, kind)
 	ensureGoals(data)
 	for _, goal in data.Goals.List do
 		local matches = goal.Kind == kind
@@ -919,6 +939,8 @@ local function syncStats(player, skipCoBakers)
 		Employees = staff,
 		CanHire = hireCost ~= nil and data.Coins >= hireCost,
 		CanTrain = canTrain,
+		Quest = progress.quests.State(player, data, notify),
+		FirstBonus = not data.FirstBonusUsed,
 	})
 	updateCarriedTray(player, data)
 	updateGuide(player)
@@ -1223,6 +1245,7 @@ local function stockCase(plot, player, key)
 		end
 	end
 	data.TutorialDone = true
+	progress.quests.Progress(data, "Stock")
 	refreshCase(plot, host, key)
 	syncWork(player, plot)
 end
@@ -1736,6 +1759,7 @@ placeEvent.OnServerEvent:Connect(function(player, action, id, x, z, r, y)
 			if Config.GetItem(id).Slots then
 				data.Stock[key] = {}
 			end
+			progress.quests.Progress(data, "Decorate")
 		end
 		data.Placed[key] = entry
 		buildPlaced(plot, data, key)
@@ -1773,6 +1797,7 @@ end
 local function buy(player, data, cost)
 	if data.Coins < cost then
 		notify(player, ("You need %d more coins"):format(cost - data.Coins))
+		progress.offer(player, data, "Coins", cost - data.Coins)
 		return false
 	end
 	data.Coins -= cost
@@ -1782,6 +1807,7 @@ end
 local function buyWithStars(player, data, cost)
 	if data.Stars < cost then
 		notify(player, ("You need %d more Sugar Stars"):format(cost - data.Stars))
+		progress.offer(player, data, "Stars", cost - data.Stars)
 		return false
 	end
 	data.Stars -= cost
@@ -2155,6 +2181,7 @@ purchaseEvent.OnServerEvent:Connect(function(player, kind, id, extra)
 		end
 		if nextLevel and buy(player, data, nextLevel.Cost) then
 			data[key] += 1
+			progress.quests.Progress(data, "Upgrade")
 			refreshEmployees(plot, data)
 			syncStats(player)
 			notify(player, upgrade.Name .. " upgraded!", "Coin")
@@ -2366,6 +2393,7 @@ buyGroceriesEvent.OnServerEvent:Connect(function(player, id, how)
 		for each, room in spaces do
 			data.Pantry[each] += room
 		end
+		progress.quests.Progress(data, "Grocery")
 		syncStats(player)
 		notify(player, ("Filled your pantry: %d ingredients for %d coins"):format(count, total), "Coin")
 		return
@@ -2381,6 +2409,7 @@ buyGroceriesEvent.OnServerEvent:Connect(function(player, id, how)
 		return
 	end
 	data.Pantry[id] += amount
+	progress.quests.Progress(data, "Grocery")
 	syncStats(player)
 	notify(player, ("Bought %d %s for %s"):format(amount, ingredient.Name, Config.CoinText(price)), "Coin")
 end)
@@ -2670,6 +2699,9 @@ unpackCrateEvent.OnServerEvent:Connect(function(player)
 		plot.crateDueAt = os.clock() + Config.Crate.Interval
 	else
 		setCrateLabel(crate)
+	end
+	if next(taken) ~= nil then
+		progress.quests.Progress(PlayerData.Get(player), "Crate")
 	end
 	syncWork(player, plot)
 	if next(taken) == nil and plot.owner ~= player then
@@ -5702,6 +5734,9 @@ local function setUpPlot(model)
 	registerPrompt.Triggered:Connect(function(player)
 		if canUse(player, plot, registerPrompt) and checkout.checkOut(plot) then
 			markActive(player)
+			if progress.quests.Progress(PlayerData.Get(player), "Checkout") then
+				syncStats(player)
+			end
 		end
 	end)
 	plot.cookbookPrompt.Triggered:Connect(function(player)
@@ -5737,14 +5772,14 @@ for _ = 1, Config.Townsfolk.Base do
 end
 task.spawn(runCrowd)
 
-PurchaseHandler.Start(function(player, product)
+PurchaseHandler.Start(function(player, product, amount, bonus)
 	syncStats(player)
 	if product.Currency == "Boost" then
-		notify(player, ("Thank you! Double coins and customers for %d more minutes"):format(product.Amount), "Coin")
+		notify(player, ("Thank you! Double coins and customers for %d more minutes"):format(amount), "Coin")
 		return
 	end
-	local unit = product.Currency == "Stars" and "Sugar Stars" or "coins"
-	notify(player, ("Thank you! +%d %s"):format(product.Amount, unit), "Coin")
+	local text = product.Currency == "Stars" and amount .. " Sugar Stars" or Config.CoinText(amount)
+	notify(player, ("%s +%s"):format(bonus and "First purchase bonus!" or "Thank you!", text), "Coin")
 end, onPassGranted)
 
 Players.PlayerAdded:Connect(onPlayerAdded)
