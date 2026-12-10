@@ -365,6 +365,13 @@ local function clean(saved)
 		BakeSaleAt = cleanCount(saved.BakeSaleAt),
 		BuzzUntil = cleanCount(saved.BuzzUntil),
 		StarterPackClaimed = saved.StarterPackClaimed == true,
+		-- The starter quest being worked on and how far along it is (see StarterQuests).
+		-- Saves from before quests that had finished the old tutorial skip them.
+		StarterQuest = saved.StarterQuest == nil and (saved.TutorialDone == true and #Config.StarterQuests + 1 or 1)
+			or cleanLevel(saved.StarterQuest, #Config.StarterQuests + 1),
+		StarterQuestCount = cleanCount(saved.StarterQuestCount),
+		-- True once the first coin or Star pack has been bought with its bonus.
+		FirstBonusUsed = saved.FirstBonusUsed == true,
 		-- True once the Luxury Oven has been bought.
 		LuxuryOven = saved.LuxuryOven == true,
 		-- True once The Sweet Stash, the storage room behind the back wall, has been bought.
@@ -418,6 +425,10 @@ local function clean(saved)
 				table.insert(data.Receipts, receiptId)
 			end
 		end
+	end
+	-- Anyone who bought a pack before the first-purchase bonus existed has had their first.
+	if saved.FirstBonusUsed == nil and #data.Receipts > 0 then
+		data.FirstBonusUsed = true
 	end
 	for _, upgrade in Config.Upgrades do
 		local key = upgrade.Id .. "Level"
