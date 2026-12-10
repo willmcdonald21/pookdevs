@@ -1765,16 +1765,78 @@ Config.NewOrderStars = 1
 
 -- Packs bought with Robux. ProductId comes from Creator Hub, and 0 means it isn't
 -- on sale yet. Prices are set in Creator Hub, and the store reads them from Roblox.
+-- Coin packs scale with the bakery: each gives about Minutes of sales at the best recipe
+-- the player knows, and never less than Floor (see Config.ProductAmount).
 Config.Products = {
-	{ Name = "Coin Bag", ProductId = 3728575847, Currency = "Coins", Amount = 100 },
-	{ Name = "Coin Sack", ProductId = 3728575849, Currency = "Coins", Amount = 400 },
-	{ Name = "Coin Chest", ProductId = 3728575852, Currency = "Coins", Amount = 1200 },
+	{ Name = "Coin Bag", ProductId = 3728575847, Currency = "Coins", Minutes = 20, Floor = 100 },
+	{ Name = "Coin Sack", ProductId = 3728575849, Currency = "Coins", Minutes = 75, Floor = 400 },
+	{ Name = "Coin Chest", ProductId = 3728575852, Currency = "Coins", Minutes = 240, Floor = 1200 },
 	{ Name = "Star Pouch", ProductId = 3728575854, Currency = "Stars", Amount = 10 },
 	{ Name = "Star Jar", ProductId = 3728575857, Currency = "Stars", Amount = 30 },
 	{ Name = "Star Chest", ProductId = 3728575858, Currency = "Stars", Amount = 100 },
 	-- Amount is minutes of double coins. Buying again adds time.
 	{ Name = "2x Boost", ProductId = 3728575863, Currency = "Boost", Amount = 15 },
 }
+
+-- A player's first coin or Star pack pays Multiplier times as much, once ever.
+Config.FirstPurchaseBonus = { Multiplier = 2 }
+
+-- About how many coins a bakery makes a minute, from the best recipe it knows: one sale
+-- every Config.CustomerInterval seconds, before Charm, boosts and passes.
+function Config.CoinsPerMinute(recipesUnlocked)
+	local recipe = Config.Recipes[math.clamp(recipesUnlocked, 1, #Config.Recipes)]
+	return recipe.Price * 60 / Config.CustomerInterval
+end
+
+-- Rounds a pack's amount to a tidy number: tens under 1,000, fifties up to 10,000, then hundreds.
+local function tidy(amount)
+	local step = amount < 1000 and 10 or amount < 10000 and 50 or 100
+	return math.floor(amount / step + 0.5) * step
+end
+
+-- How much a product gives: coins, Sugar Stars, or minutes of 2x Boost. The server pays
+-- this and the store shows it, so they always match. firstBonus doubles coins and Stars.
+function Config.ProductAmount(product, recipesUnlocked, firstBonus)
+	local amount = product.Amount
+	if product.Minutes then
+		amount = math.max(product.Floor, tidy(product.Minutes * Config.CoinsPerMinute(recipesUnlocked)))
+	end
+	if firstBonus and product.Currency ~= "Boost" then
+		amount *= Config.FirstPurchaseBonus.Multiplier
+	end
+	return amount
+end
+
+-- The guided quests a new player follows, one at a time, shown on a card at the top of the
+-- screen. Kind is what counts: Bake (starting a batch), Stock (filling a case), Checkout
+-- (tapping E at the register), Sell, Crate (unpacking the free ingredient crate), Grocery
+-- (buying at the grocery store), Upgrade (a Shop upgrade), Decorate (placing a newly
+-- bought piece), Ship (packing a delivery) and Level (Target is the Bakery Level to reach).
+-- Rewards aren't raised by passes or boosts. Open names the menu the card's "Show me" opens.
+Config.StarterQuests = {
+	{ Kind = "Bake", Target = 1, Text = "Bake a batch of cookies at the oven", Coins = 10 },
+	{ Kind = "Stock", Target = 1, Text = "Put your treats in a display case", Coins = 10 },
+	{ Kind = "Checkout", Target = 1, Text = "Check out a customer: tap E at the register", Coins = 15 },
+	{ Kind = "Sell", Target = 5, Text = "Sell 5 treats", Coins = 20, Stars = 1 },
+	{ Kind = "Crate", Target = 1, Text = "Unpack the ingredient crate outside your door", Coins = 10 },
+	{ Kind = "Grocery", Target = 1, Text = "Buy ingredients at the grocery store on the square", Coins = 15 },
+	{ Kind = "Upgrade", Target = 1, Text = "Buy an upgrade in the Shop", Coins = 25, Open = "Shop" },
+	{ Kind = "Decorate", Target = 1, Text = "Buy and place a decoration", Stars = 2, Open = "Decorate" },
+	{ Kind = "Ship", Target = 1, Text = "Pack a delivery order", Stars = 3 },
+	{ Kind = "Level", Target = 2, Text = "Reach Bakery Level 2", Stars = 5 },
+}
+
+-- "10 coins", "2 Sugar Stars" or "20 coins + 1 Sugar Star".
+function Config.QuestRewardText(quest)
+	local parts = {}
+	if quest.Coins then
+		table.insert(parts, Config.CoinText(quest.Coins))
+	end
+	if quest.Stars then
+		table.insert(parts, quest.Stars == 1 and "1 Sugar Star" or quest.Stars .. " Sugar Stars")
+	end
+	return table.concat(parts, " + ")
+end
 
 -- Daily reward streak (each day starts at midnight US Eastern time). Missing a day starts again at day 1.
 Config.DailyRewards = {
