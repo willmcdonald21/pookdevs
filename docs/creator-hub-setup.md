@@ -18,13 +18,15 @@ These can be bought again and again.
 
 | Name | Price | ID | What it gives |
 |---|---|---|---|
-| Coin Bag | 25 | 3728575847 | 500 coins |
-| Coin Sack | 75 | 3728575849 | 2,000 coins |
-| Coin Chest | 199 | 3728575852 | 6,000 coins |
+| Coin Bag | 25 | 3728575847 | About 20 minutes of sales, at least 100 coins |
+| Coin Sack | 75 | 3728575849 | About 75 minutes of sales, at least 400 coins |
+| Coin Chest | 199 | 3728575852 | About 240 minutes of sales, at least 1,200 coins |
 | Star Pouch | 25 | 3728575854 | 10 Sugar Stars |
 | Star Jar | 65 | 3728575857 | 30 Sugar Stars |
 | Star Chest | 199 | 3728575858 | 100 Sugar Stars |
 | 2x Boost | 25 | 3728575863 | Double coins for 15 minutes. Buying again adds 15 more |
+
+Since 2026-12-09, coin packs scale with the bakery (`Config.ProductAmount`). They pay one sale every 18 seconds at the best recipe the player knows, so a Cookie-only bakery gets the minimum and a Wedding Cake bakery about 6,650, 25,000 and 80,000 coins. A player's first coin or Star pack pays double, once ever. The Creator Hub descriptions still name old fixed amounts. They should say something like "Coins worth about 20 / 75 / 240 minutes of your bakery's sales".
 
 ## Icons
 Every pass and product has its own icon, a round badge with a pink frosting rim. They were uploaded through Open Cloud on 2026-11-07, replacing Roblox's grey stock icons, and nothing else on the items changed. The drawings are in `art/store/`: `build_icons.py` writes each SVG and renders it to the PNG that was uploaded. The in-game Get More menu shows whatever icon Roblox has for each item, so a new icon set in Creator Hub appears in the game as well. Roblox reviews each new image first, and until it's approved, players see a grey placeholder.
