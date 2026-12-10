@@ -48,13 +48,18 @@ function PurchaseHandler.Process(receipt, onGranted)
 	local data = PlayerData.Get(player)
 	local isNew = table.find(data.Receipts, receipt.PurchaseId) == nil
 	if isNew then
+		-- Coin packs scale with the best recipe known, and the first coin or Star pack
+		-- pays double. Both are decided here, in the same save as the receipt.
+		local bonus = product.Currency ~= "Boost" and not data.FirstBonusUsed
+		local amount = Config.ProductAmount(product, data.RecipesUnlocked, bonus)
 		if product.Currency == "Boost" then
-			data.BoostUntil = math.max(data.BoostUntil, os.time()) + product.Amount * 60
+			data.BoostUntil = math.max(data.BoostUntil, os.time()) + amount * 60
 		else
-			data[product.Currency] += product.Amount
+			data[product.Currency] += amount
+			data.FirstBonusUsed = true
 		end
 		PlayerData.AddReceipt(player, receipt.PurchaseId)
-		onGranted(player, product)
+		onGranted(player, product, amount, bonus)
 	end
 	local saved = PlayerData.Save(player)
 	inProgress[receipt.PurchaseId] = nil
